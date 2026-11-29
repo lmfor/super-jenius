@@ -1,0 +1,42 @@
+name: mortgage-protection-agencies
+description: >
+  Independent life insurance agencies that specialize in mortgage protection,
+  have about 5 to 100 employees, and an owner, founder, or CEO under 50.
+
+target_phrases:
+  - mortgage protection
+
+criteria:
+  - id: independent
+    label: Independently owned, not captive
+    description: >
+      They can sell products from more than one carrier. A captive shop
+      (State Farm, Allstate, Farmers, a New York Life career agent, and
+      similar) fails this. "We shop multiple carriers" passes it.
+
+  - id: specializes_mortgage_protection
+    label: Specializes in mortgage protection
+    description: >
+      Mortgage protection is a specialty, not one stray mention in a footer.
+
+  - id: employees_5_to_100
+    label: 5 to 100 employees
+    min: 5
+    max: 100
+    description: >
+      Between 5 and 100 people. A one-person shop fails only when the site
+      actually says so. A missing headcount stays UNKNOWN, it is not a no.
+
+  - id: owner_under_50
+    label: Owner, founder, or CEO is under 50
+    max_age: 50
+    description: >
+      Age is always an estimate. A license issue date is a floor, not a birthday.
+      Under 50 passes only when the estimate's high end is under 50.
+      A floor of 50 or older fails. Anything in between stays UNKNOWN.
+
+required:
+  - independent
+  - specializes_mortgage_protection
+  - employees_5_to_100
+  - owner_under_50

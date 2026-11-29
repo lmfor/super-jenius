@@ -1,0 +1,44 @@
+[project]
+name = "super-jenius"
+version = "0.1.0"
+description = "Two command-line tools for Frank: sleuth finds the contact a lead cascade missed, foreman makes one LLM supervise another until the build actually works."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Leo" }]
+keywords = ["osint", "leads", "agents", "llm"]
+dependencies = [
+  "httpx>=0.27",
+  "beautifulsoup4>=4.12",
+  "lxml>=5",
+  "pydantic>=2.6",
+  "pyyaml>=6",
+  "typer>=0.12",
+  "rich>=13",
+  "openpyxl>=3.1",
+  "dnspython>=2.6",
+  "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+browser = ["playwright>=1.40"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+sleuth = "super_jenius.sleuth.cli:main"
+foreman = "super_jenius.foreman.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/lmfor/super-jenius"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/super_jenius"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+asyncio_default_fixture_loop_scope = "function"
