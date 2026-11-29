@@ -7,7 +7,9 @@ import sys
 
 from super_jenius import __version__
 from super_jenius.keysfile import keys_file_path
+from super_jenius.paths import default_criteria_path
 from super_jenius.settings import Settings, load_settings
+from super_jenius.sleuth.criteria import load_criteria, requirements_summary
 
 SLEUTH_KEYS = [
     ("XAI_API_KEY", "LLM", "Grok via xAI. Also set SJ_LLM_PROVIDER=xai if you have more than one key."),
@@ -45,12 +47,22 @@ def _line(ok: bool, label: str, detail: str) -> str:
     return f"  {mark}  {label}: {detail}"
 
 
+def _requirements_lines() -> list[str]:
+    path = default_criteria_path()
+    try:
+        criteria = load_criteria(path)
+    except (ValueError, OSError) as exc:
+        return [f"Requirements: {path}", str(exc)]
+    return [f"Requirements: {path}", requirements_summary(criteria)]
+
+
 def sleuth_report(settings: Settings | None = None) -> str:
     settings = settings or load_settings()
     lines = [
         f"sleuth doctor  (super-jenius {__version__})",
         f"Python {sys.version.split()[0]}  (need 3.11+)",
         f"uv: {shutil.which('uv') or 'not on PATH. The bootstrap installs it.'}",
+        *_requirements_lines(),
         "",
         "Zero-key sources, always available:",
         _line(True, "website", "crawl about/team/contact, JSON-LD, mailto, tel. Honors robots.txt."),

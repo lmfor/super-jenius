@@ -190,9 +190,9 @@ def _first_url_matching(pages: list[PageText], patterns: list[tuple[re.Pattern[s
 
 
 def qualify_specialty(pages: list[PageText], phrases: list[str]) -> CriterionResult:
-    label = "Specializes in mortgage protection"
     if not phrases:
         phrases = ["mortgage protection"]
+    label = f"Specializes in {phrases[0]}"
     total = 0
     first_url: str | None = None
     in_title = False
@@ -248,7 +248,7 @@ def qualify_specialty(pages: list[PageText], phrases: list[str]) -> CriterionRes
 
 
 def qualify_employees(field: FieldValue, low: int, high: int) -> CriterionResult:
-    label = "5 to 100 employees"
+    label = f"{low} to {high} employees"
     if field.blank():
         return CriterionResult(
             id="employees_5_to_100",
@@ -273,7 +273,7 @@ def qualify_employees(field: FieldValue, low: int, high: int) -> CriterionResult
             status=Tri.UNKNOWN,
             reason=(
                 f"Soft estimate {field.value} (confidence {field.confidence:.2f}). "
-                "Too weak to pass or fail the 5-100 test. "
+                f"Too weak to pass or fail the {low}-{high} test. "
                 + field.note
             ),
             source_url=field.source_url,
@@ -309,7 +309,7 @@ def qualify_employees(field: FieldValue, low: int, high: int) -> CriterionResult
 
 
 def qualify_age(estimate: AgeEstimate | None, max_age: int = 50) -> CriterionResult:
-    label = "Owner, founder, or CEO is under 50"
+    label = f"Owner, founder, or CEO is under {max_age}"
     if estimate is None or (estimate.low is None and estimate.high is None):
         return CriterionResult(
             id="owner_under_50",
@@ -370,7 +370,99 @@ def disposition_for(overall: Tri) -> str:
     return "needs_review"
 
 
-def evaluate(criteria: Criteria, pages: list[PageText], domain: str, employees: FieldValue, age: AgeEstimate | None) -> tuple[list[CriterionResult], Tri, str]:
+def qualify_location(
+    pages: list[PageText],
+    states: list[str],
+    *,
+    state_hint: str | None = None,
+    license_state: str | None = None,
+) -> CriterionResult | None:
+    """PASS on a listed state, FAIL only when the base is clearly somewhere else.
+
+    An empty list skips the check. A license in another state, by itself, is
+    not proof they are based there. Non-resident licenses are common.
+    """
+    from super_jenius.sleuth.extract import _PLACEHOLDER_NEAR, _STATE_CODES
+
+    wanted: list[str] = []
+    for item in states or []:
+        code = str(item).strip().upper()
+        if code and code not in wanted:
+            wanted.append(code)
+    if not wanted:
+        return None
+    label = "Based in " + " or ".join(wanted)
+    text = _blob(pages)
+    pairs: list[str] = []
+    for match in re.finditer(r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?),\s*([A-Z]{2})\b", text):
+        code = match.group(2)
+        if code not in _STATE_CODES or code in pairs:
+            continue
+        window = text[max(0, match.start() - 120) : match.end() + 80]
+        if _PLACEHOLDER_NEAR.search(window):
+            continue
+        pairs.append(code)
+    license = (license_state or "").strip().upper()
+    hint = (state_hint or "").strip().upper()
+    if license and license in wanted:
+        return CriterionResult(
+            id="in_states",
+            label=label,
+            status=Tri.PASS,
+            reason=f"License state is {license}.",
+        )
+    if any(code in wanted for code in pairs):
+        found = ", ".join(code for code in pairs if code in wanted)
+        return CriterionResult(
+            id="in_states",
+            label=label,
+            status=Tri.PASS,
+            reason=f"An address on the site is in {found}.",
+            source_url=pages[0].url if pages else None,
+        )
+    if hint and hint in wanted and not pairs:
+        return CriterionResult(
+            id="in_states",
+            label=label,
+            status=Tri.PASS,
+            reason=f"The site points at {hint}.",
+            source_url=pages[0].url if pages else None,
+        )
+    if pairs and all(code not in wanted for code in pairs):
+        return CriterionResult(
+            id="in_states",
+            label=label,
+            status=Tri.FAIL,
+            reason=f"Address shows {', '.join(pairs)}, not {' or '.join(wanted)}.",
+            source_url=pages[0].url if pages else None,
+        )
+    if hint and hint not in wanted and not pairs:
+        return CriterionResult(
+            id="in_states",
+            label=label,
+            status=Tri.FAIL,
+            reason=f"The site points at {hint}, not {' or '.join(wanted)}.",
+            source_url=pages[0].url if pages else None,
+        )
+    return CriterionResult(
+        id="in_states",
+        label=label,
+        status=Tri.UNKNOWN,
+        reason=f"No clear home state. Looking for {' or '.join(wanted)}.",
+        source_url=pages[0].url if pages else None,
+    )
+
+
+def evaluate(
+    criteria: Criteria,
+    pages: list[PageText],
+    domain: str,
+    employees: FieldValue,
+    age: AgeEstimate | None,
+    *,
+    state_hint: str | None = None,
+    license_state: str | None = None,
+) -> tuple[list[CriterionResult], Tri, str]:
     results = [
         qualify_independent(pages, domain),
         qualify_specialty(pages, criteria.target_phrases),
@@ -385,6 +477,9 @@ def evaluate(criteria: Criteria, pages: list[PageText], domain: str, employees: 
         )
     )
     results.append(qualify_age(age, age_spec.max_age if age_spec and age_spec.max_age else 50))
+    location = qualify_location(pages, criteria.states, state_hint=state_hint, license_state=license_state)
+    if location is not None:
+        results.append(location)
     # Keep any extra required ids the file names but we don't have a checker for.
     known = {item.id for item in results}
     for criterion_id in criteria.required:

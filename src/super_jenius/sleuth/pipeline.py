@@ -310,6 +310,8 @@ async def _texas(lead: Lead, http: Http, combined: str) -> AgeEstimate | None:
         f"Texas license {looked.get('license_type', '')} / {looked.get('qualification', '')}. NPN {looked.get('npn', '')}.",
     ):
         applied += 1
+    if looked.get("state"):
+        lead.license_state = str(looked["state"]).strip().upper()
     if looked.get("npn"):
         lead.npn = looked["npn"]
     carriers = looked.get("carriers") or []
@@ -509,23 +511,45 @@ def _freshness(lead: Lead, pages, combined: str) -> None:
 def _judge(lead: Lead, criteria: Criteria, texts: list[PageText], age: AgeEstimate | None) -> None:
     if not texts:
         reason = lead.error or "The site could not be read."
+        specialty = criteria.spec("specializes_mortgage_protection")
         results = [
             CriterionResult(id="independent", label="Independently owned, not captive", status=Tri.UNKNOWN, reason=reason),
-            CriterionResult(id="specializes_mortgage_protection", label="Specializes in mortgage protection", status=Tri.UNKNOWN, reason=reason),
+            CriterionResult(
+                id="specializes_mortgage_protection",
+                label=specialty.label if specialty else "Specializes in mortgage protection",
+                status=Tri.UNKNOWN,
+                reason=reason,
+            ),
         ]
-        from super_jenius.sleuth.qualify import qualify_age, qualify_employees
+        from super_jenius.sleuth.qualify import qualify_age, qualify_employees, qualify_location
 
         employee_spec = criteria.spec("employees_5_to_100")
         age_spec = criteria.spec("owner_under_50")
         results.append(qualify_employees(lead.employees, employee_spec.min or 5, employee_spec.max or 100))
         results.append(qualify_age(age, age_spec.max_age or 50))
+        location = qualify_location(
+            [],
+            criteria.states,
+            state_hint=lead.state_hint,
+            license_state=lead.license_state,
+        )
+        if location is not None:
+            results.append(location)
         lead.criteria = results
         lead.overall = rollup(results, criteria.required)
         lead.disposition = disposition_for(lead.overall)
         return
     # Multiple Texas appointments are a real independent signal when the page was silent.
     carrier_note = next((note for note in lead.notes if note.startswith("Texas appointments:")), "")
-    results, overall, disposition = evaluate(criteria, texts, lead.domain, lead.employees, age)
+    results, overall, disposition = evaluate(
+        criteria,
+        texts,
+        lead.domain,
+        lead.employees,
+        age,
+        state_hint=lead.state_hint,
+        license_state=lead.license_state,
+    )
     if carrier_note:
         carriers = [part.strip() for part in carrier_note.split(":", 1)[1].split(",") if part.strip()]
         for item in results:
@@ -577,7 +601,7 @@ async def discover_leads(http: Http, settings: Settings, criteria: Criteria, lim
     leads: list[Lead] = []
     seen: set[str] = set()
     events: list[SourceEvent] = []
-    for query in discovery_queries(criteria.target_phrases):
+    for query in discovery_queries(criteria.target_phrases, criteria.states):
         hits, event = await search(http, settings, query, limit=10)
         events.append(event)
         for hit in hits:

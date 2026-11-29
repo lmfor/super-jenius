@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -267,7 +268,12 @@ def load_input_csv(path: Path) -> list[Lead]:
         reader = csv.DictReader(handle)
         if reader.fieldnames is None:
             raise ValueError(f"{path} has no header row")
-        headers = {name.strip().lower(): name for name in reader.fieldnames if name}
+        headers = {}
+        for name in reader.fieldnames:
+            if not name:
+                continue
+            key = re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_")
+            headers.setdefault(key, name)
         leads: list[Lead] = []
         for raw in reader:
             def cell(*aliases: str) -> str:

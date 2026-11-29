@@ -61,6 +61,10 @@ if ! sleuth keys --no-edit; then
   echo "Could not create $HOME/super-jenius-keys.env. Run: sleuth keys" >&2
   exit 1
 fi
+if ! sleuth search --no-edit; then
+  echo "Could not create $HOME/super-jenius-search.yaml. Run: sleuth search" >&2
+  exit 1
+fi
 
 PATH_LINE='export PATH="$HOME/.local/bin:$PATH"'
 rc_file=""
@@ -99,8 +103,11 @@ echo "============================================================"
 echo
 echo "Keys file (blank until you fill it in):"
 echo "  $HOME/super-jenius-keys.env"
+echo "Requirements file (edit the numbers, not the code):"
+echo "  $HOME/super-jenius-search.yaml"
 echo
 echo "Open a new terminal window, then:"
 echo "  sleuth demo"
 echo "  foreman demo"
 echo "  sleuth keys"
+echo "  sleuth search"

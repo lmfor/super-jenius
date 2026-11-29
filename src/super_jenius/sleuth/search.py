@@ -208,9 +208,41 @@ async def _cse(http: Http, key: str, cx: str, query: str, limit: int) -> tuple[l
     return hits, None
 
 
-def discovery_queries(phrases: list[str]) -> list[str]:
+NO_SEARCH_KEY_MESSAGE = (
+    "No search key. Run `sleuth keys` and add SERPER_API_KEY (free tier at serper.dev)."
+)
+
+
+def discovery_queries(phrases: list[str], states: list[str] | None = None) -> list[str]:
     phrase = phrases[0] if phrases else "mortgage protection"
+    place = _state_query(states or [])
     return [
-        f'"{phrase}" "independent" "life insurance" agency',
-        f'"{phrase}" (specialize OR specialty) "life insurance" agency',
+        f'"{phrase}" "independent" "life insurance" agency{place}',
+        f'"{phrase}" (specialize OR specialty) "life insurance" agency{place}',
     ]
+
+
+def _state_query(states: list[str]) -> str:
+    if not states:
+        return ""
+    from super_jenius.sleuth.extract import _STATE_NAMES
+
+    names = {code: name.title() for name, code in _STATE_NAMES.items()}
+    words = []
+    for code in states:
+        code = code.strip().upper()
+        if not code:
+            continue
+        words.append(names.get(code, code))
+    if not words:
+        return ""
+    if len(words) == 1:
+        return f" {words[0]}"
+    return " " + " OR ".join(words)
+
+
+def hunt_needs_search_key(settings: Settings, leads: list) -> bool:
+    """True when hunt found nothing and the only engine available is DuckDuckGo."""
+    if leads:
+        return False
+    return settings.search_backend() == "duckduckgo"

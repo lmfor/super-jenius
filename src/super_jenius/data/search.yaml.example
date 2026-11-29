@@ -1,0 +1,15 @@
+# What kind of agency you want. One phrase per line.
+niche:
+  - mortgage protection
+
+# Smallest staff you want. A missing count stays unknown. It is not a no.
+min_employees: 5
+
+# Largest staff you want.
+max_employees: 100
+
+# Owner, founder, or CEO. A license date is a floor, not a birthday.
+max_owner_age: 50
+
+# Two-letter state codes. Leave this empty to look anywhere.
+states: []

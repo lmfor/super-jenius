@@ -4,6 +4,16 @@ The short steps are in the [README](../README.md). This page is the rest: what t
 
 Keys live in `~/super-jenius-keys.env`. `sleuth keys` creates that file and opens it. A `.env` in the folder you run from overrides it. `sleuth doctor` shows the path and which keys are filled in. It does not print the values.
 
+Requirements live in `~/super-jenius-search.yaml`. `sleuth search` creates that file and opens it. The knobs are niche phrases, `min_employees`, `max_employees`, `max_owner_age`, and `states` (two-letter codes; empty means anywhere). Sleuth maps that file onto the criteria it already uses. Frank does not edit criterion ids. Precedence, from any directory: `--criteria`, then `./config/*.yaml` if that folder has one, then the home file, then the built-in mortgage-protection file. `sleuth doctor` prints which file is active and a one-line summary. Labels use the numbers in the file. Spreadsheet column names stay `employees_criterion` and `age_criterion`.
+
+When `states` is set, hunt adds those states to the search, and each lead gets a location check. It passes when the site, an address, or a license shows a listed state. It fails only when there is a clear home state somewhere else. Otherwise it stays unknown. With no states, that check is skipped.
+
+`sleuth hunt --limit 50` looks for new agencies and writes `sleuth-hunt/leads.xlsx`. With no Serper or Brave key, if DuckDuckGo is blocked or returns nothing, hunt prints one line: add `SERPER_API_KEY` (free tier at serper.dev) via `sleuth keys`. It does not print a stack trace.
+
+`sleuth enrich your-leads.csv` needs `company` and `website`. It also reads owner name, email, phone, age, and employees. Headers ignore case and spaces, so `Company`, `Website`, and `Owner Name` work. Filled cells stay filled. Output is `sleuth-enrich/leads.xlsx`.
+
+`foreman run spec.md` supervises a real coding CLI. It needs an LLM key in the keys file and Claude Code, Codex, or the Cursor CLI installed. The spec is markdown. The build lands in `builds/<name>/`. `foreman demo` is the loop that has actually been run. A real Claude, Codex, or Cursor build has not been verified from this repo.
+
 # super-jenius
 
 

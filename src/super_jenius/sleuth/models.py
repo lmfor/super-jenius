@@ -121,6 +121,7 @@ class Lead(BaseModel):
     license_issue_date: str | None = None
     state_hint: str | None = None
     city_hint: str | None = None
+    license_state: str | None = None
     pages_fetched: int = 0
     error: str | None = None
 

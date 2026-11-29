@@ -16,12 +16,14 @@ from super_jenius.doctor import sleuth_report
 from super_jenius.net import Http
 from super_jenius.keysfile import open_keys_file
 from super_jenius.paths import default_criteria_path, package_data
+from super_jenius.searchfile import open_search_file
 from super_jenius.settings import load_settings
 from super_jenius.sleuth.criteria import load_criteria
 from super_jenius.sleuth.export import load_input_csv, summarize, write_csv, write_xlsx
 from super_jenius.sleuth.models import Lead
 from super_jenius.sleuth.pipeline import discover_leads, research_many, skipped_sources
 from super_jenius.sleuth.scoreboard import format_scoreboard, render_terminal_scoreboard, tally
+from super_jenius.sleuth.search import NO_SEARCH_KEY_MESSAGE, hunt_needs_search_key
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Find the contact your cascade missed, and keep the unknowns.")
 console = Console()
@@ -51,6 +53,15 @@ def keys(
     console.print(str(path), soft_wrap=True, highlight=False)
 
 
+@app.command()
+def search(
+    no_edit: bool = typer.Option(False, "--no-edit", help="Create the requirements file if needed and print the path. Do not open an editor."),
+) -> None:
+    """Create ~/super-jenius-search.yaml if it is missing, print the path, and open it."""
+    path, _opened = open_search_file(edit=not no_edit)
+    console.print(str(path), soft_wrap=True, highlight=False)
+
+
 @app.command("env-example")
 def env_example() -> None:
     """Print a .env template. Redirect it: sleuth env-example > .env"""
@@ -74,7 +85,7 @@ def demo(
     leads = [Lead(company=item["company"], website=item["website"]) for item in raw]
     if limit > 0:
         leads = leads[:limit]
-    criteria = load_criteria(default_criteria_path())
+    criteria = _criteria(None)
     console.print(f"[bold]sleuth demo[/bold]  {len(leads)} agencies, no API keys, criteria: {criteria.name}")
     _run(leads, criteria, out, max_pages=max_pages, concurrency=concurrency, delay=delay, fresh=fresh, search_gaps=True, discover=False)
 
@@ -90,8 +101,7 @@ def hunt(
     fresh: bool = typer.Option(False),
 ) -> None:
     """Discover agencies from search, then qualify and enrich them."""
-    path = criteria_path or default_criteria_path()
-    criteria = load_criteria(path)
+    criteria = _criteria(criteria_path)
     settings = load_settings()
     cache = DiskCache(default_cache_path())
     http = Http(cache, delay=delay, concurrency=concurrency)
@@ -106,9 +116,11 @@ def hunt(
     leads, extra = asyncio.run(_discover())
     cache.close()
     if not leads:
-        detail = "; ".join(event.error for event in extra if event.error) or "no usable results"
-        console.print(f"[red]Search returned no agency sites.[/red] {detail}")
-        console.print("Set SERPER_API_KEY or BRAVE_API_KEY, or run sleuth demo / sleuth enrich on a CSV you already have.")
+        if hunt_needs_search_key(settings, leads):
+            console.print(NO_SEARCH_KEY_MESSAGE, soft_wrap=True, highlight=False)
+        else:
+            detail = "; ".join(event.error for event in extra if event.error) or "Search returned no agency sites."
+            console.print(detail, soft_wrap=True, highlight=False)
         raise typer.Exit(code=1)
     console.print(f"Found {len(leads)} domains. Reading them.")
     cache2 = DiskCache(default_cache_path())
@@ -141,8 +153,7 @@ def enrich(
         source = csv_path
         source_label = source.name
     leads = load_input_csv(source)
-    path = criteria_path or default_criteria_path()
-    criteria = load_criteria(path)
+    criteria = _criteria(criteria_path)
     console.print(f"[bold]sleuth enrich[/bold]  {len(leads)} rows from {source_label}. Filled cells stay filled.")
     _run(leads, criteria, out, max_pages=max_pages, concurrency=concurrency, delay=delay, fresh=fresh, search_gaps=True, discover=False)
 
@@ -221,8 +232,17 @@ def _run_with(http, leads, criteria, out: Path, *, max_pages, concurrency, fresh
     console.print()
     width = console.width or 100
     console.print(render_terminal_scoreboard(board, width=width), highlight=False, soft_wrap=True)
-    console.print(f"\nWrote {csv_path}")
-    console.print(f"Wrote {xlsx_path}")
+    console.print(f"\nWrote {csv_path.resolve()}", soft_wrap=True, highlight=False)
+    console.print(f"Wrote {xlsx_path.resolve()}", soft_wrap=True, highlight=False)
+
+
+def _criteria(explicit: Path | None):
+    path = explicit or default_criteria_path()
+    try:
+        return load_criteria(path)
+    except (ValueError, OSError) as exc:
+        console.print(str(exc))
+        raise typer.Exit(code=1) from None
 
 
 def _key(website: str) -> str:
