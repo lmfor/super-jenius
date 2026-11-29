@@ -41,24 +41,37 @@ def ensure_keys_file() -> Path:
 def open_editor(path: Path) -> bool:
     """Open path in a text editor. False when nothing could be launched."""
     if sys.platform == "darwin":
-        return _run(["open", "-t", str(path)], timeout=15)
+        return _run(["open", "-t", str(path)], timeout=15, quiet=True)
     editor = os.environ.get("EDITOR", "").strip()
     if editor:
         # A real editor is supposed to stay open. Do not kill it on a timer.
-        return _run(shlex.split(editor) + [str(path)], timeout=None)
-    return _run(["xdg-open", str(path)], timeout=5)
+        return _run(shlex.split(editor) + [str(path)], timeout=None, quiet=False)
+    # xdg-open is a GUI launcher. On a machine with no display it writes
+    # errors and still fails. Swallow that and let the caller print the path.
+    return _run(["xdg-open", str(path)], timeout=5, quiet=True)
 
 
 def open_keys_file(*, edit: bool = True) -> tuple[Path, bool]:
     """Create the file if needed. Return (path, whether an editor was launched)."""
     path = ensure_keys_file()
-    opened = open_editor(path) if edit else False
+    opened = False
+    if edit:
+        try:
+            opened = open_editor(path)
+        except OSError:
+            opened = False
     return path, opened
 
 
-def _run(cmd: list[str], *, timeout: float | None) -> bool:
+def _run(cmd: list[str], *, timeout: float | None, quiet: bool = False) -> bool:
     try:
-        subprocess.run(cmd, timeout=timeout, check=False)
+        completed = subprocess.run(
+            cmd,
+            timeout=timeout,
+            check=False,
+            stdout=subprocess.DEVNULL if quiet else None,
+            stderr=subprocess.DEVNULL if quiet else None,
+        )
     except (OSError, subprocess.SubprocessError):
         return False
-    return True
+    return completed.returncode == 0
