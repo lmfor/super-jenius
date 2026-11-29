@@ -15,6 +15,7 @@ from super_jenius.foreman.loop import run_loop
 from super_jenius.foreman.spec import draft_from_idea, load_spec, parse_spec
 from super_jenius.foreman.supervisor import LLMSupervisor, StubSupervisor
 from super_jenius.llm import LLMError
+from super_jenius.keysfile import open_keys_file
 from super_jenius.paths import package_data
 from super_jenius.settings import load_settings
 
@@ -31,6 +32,15 @@ def main_callback() -> None:
 def doctor() -> None:
     """Show the supervisor, which coding CLIs are installed, and what to add."""
     console.print(foreman_report())
+
+
+@app.command()
+def keys(
+    no_edit: bool = typer.Option(False, "--no-edit", help="Create the keys file if needed and print the path. Do not open an editor."),
+) -> None:
+    """Same as sleuth keys: open ~/super-jenius-keys.env."""
+    path, _opened = open_keys_file(edit=not no_edit)
+    console.print(str(path), soft_wrap=True, highlight=False)
 
 
 @app.command()

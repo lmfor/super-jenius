@@ -6,6 +6,7 @@ import shutil
 import sys
 
 from super_jenius import __version__
+from super_jenius.keysfile import keys_file_path
 from super_jenius.settings import Settings, load_settings
 
 SLEUTH_KEYS = [
@@ -63,25 +64,34 @@ def sleuth_report(settings: Settings | None = None) -> str:
         _line(False, "NIPR", "Producer Database is a paid subscriber product. There is no public API to turn on."),
         "",
         "Keys:",
+        f"Keys file: {keys_file_path()}",
+        "sleuth keys opens it. A .env in this folder overrides it. Values are not shown.",
     ]
     ready = settings.llm_ready()
     if ready:
         lines.append(_line(True, "LLM", f"{ready[0]} / {ready[1]}"))
     else:
-        lines.append(_line(False, "LLM", "no key. Heuristics still run. Add ONE of the keys below to .env"))
+        lines.append(_line(False, "LLM", "no key. Heuristics still run. Add ONE key in the keys file."))
+    set_names = []
+    missing_names = []
     for env_name, _group, detail in SLEUTH_KEYS:
         present = _present(settings, env_name)
         if present:
-            lines.append(_line(True, env_name, detail))
+            set_names.append(env_name)
+            lines.append(_line(True, env_name, "set. " + detail))
         else:
-            lines.append(_line(False, env_name, detail))
-            lines.append(f"           add to .env:  {env_name}=")
+            missing_names.append(env_name)
+            lines.append(_line(False, env_name, "not set. " + detail))
+            lines.append(f"           add:  {env_name}=")
+    lines.append("")
+    lines.append("Set: " + (", ".join(set_names) if set_names else "(none)"))
+    lines.append("Not set: " + (", ".join(missing_names) if missing_names else "(none)"))
     lines.append("")
     lines.append("Cost per found contact appears on the scoreboard only for sources you price.")
     lines.append("Example:  SLEUTH_COST_HUNTER=0.03")
     lines.append("Put your real price. A blank stays blank. Sleuth will not invent one.")
     lines.append("")
-    lines.append("Write a starter file with:  sleuth env-example > .env")
+    lines.append("Open the keys file with:  sleuth keys")
     return "\n".join(lines)
 
 
@@ -122,13 +132,14 @@ def foreman_report(settings: Settings | None = None) -> str:
         f"git: {shutil.which('git') or 'missing. Foreman checkpoints need git.'}",
         "",
         "Supervisor (the model that decides done vs try again):",
+        f"Keys file: {keys_file_path()}",
     ]
     ready = settings.llm_ready()
     if ready:
         lines.append(_line(True, "LLM", f"{ready[0]} / {ready[1]}"))
     else:
         lines.append(_line(False, "LLM", "no key. `foreman demo` still runs, because it uses the stub supervisor."))
-        lines.append("           add to .env:  XAI_API_KEY=    or ANTHROPIC_API_KEY=  or OPENAI_API_KEY=")
+        lines.append("           add to the keys file:  XAI_API_KEY=    or ANTHROPIC_API_KEY=  or OPENAI_API_KEY=")
         lines.append("           and, if you set more than one:  SJ_LLM_PROVIDER=xai")
     lines.append("")
     lines.append("Builders (the coding agent that edits the project):")

@@ -1,4 +1,12 @@
-"""Environment and .env. Missing keys mean the source is skipped, not that we crash."""
+"""Environment, the home keys file, and an optional ./.env.
+
+Missing keys mean the source is skipped, not that we crash.
+
+Load order, lowest priority first:
+1. ~/super-jenius-keys.env
+2. ./.env in the current directory (overrides the home file)
+3. Variables already exported in the shell (override both files)
+"""
 
 from __future__ import annotations
 
@@ -6,11 +14,38 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
-# Load a .env from the current directory if Frank put one there. Do not override
-# variables he already exported.
-load_dotenv(Path.cwd() / ".env", override=False)
+from super_jenius.keysfile import keys_file_path
+
+
+def _filled(values: dict[str, str | None]) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for key, value in values.items():
+        if not key or value is None:
+            continue
+        text = value.strip()
+        if text:
+            found[key] = text
+    return found
+
+
+def load_key_files() -> None:
+    """Apply the home keys file, then let ./.env override it.
+
+    A variable that is already in the environment is left alone. That is how a
+    shell export beats both files, and how a second call does not clobber a
+    value the process set itself.
+    """
+    home = keys_file_path()
+    merged = _filled(dotenv_values(home)) if home.is_file() else {}
+    local = Path.cwd() / ".env"
+    if local.is_file():
+        merged.update(_filled(dotenv_values(local)))
+    for key, value in merged.items():
+        if key in os.environ and os.environ.get(key, "").strip():
+            continue
+        os.environ[key] = value
 
 
 def _get(name: str) -> str | None:
@@ -107,6 +142,7 @@ class Settings:
 
 
 def load_settings() -> Settings:
+    load_key_files()
     costs: dict[str, float] = {}
     mapping = {
         "HUNTER": "hunter",

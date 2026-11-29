@@ -14,6 +14,7 @@ from super_jenius import __version__
 from super_jenius.cache import DiskCache, default_cache_path
 from super_jenius.doctor import sleuth_report
 from super_jenius.net import Http
+from super_jenius.keysfile import open_keys_file
 from super_jenius.paths import default_criteria_path, package_data
 from super_jenius.settings import load_settings
 from super_jenius.sleuth.criteria import load_criteria
@@ -37,8 +38,17 @@ def main_callback() -> None:
 
 @app.command()
 def doctor() -> None:
-    """Show which sources are on, and the exact .env lines that unlock the rest."""
+    """Show which sources are on, and which keys are filled in. Values are not printed."""
     console.print(sleuth_report())
+
+
+@app.command()
+def keys(
+    no_edit: bool = typer.Option(False, "--no-edit", help="Create the keys file if needed and print the path. Do not open an editor."),
+) -> None:
+    """Create ~/super-jenius-keys.env if it is missing, print the path, and open it."""
+    path, _opened = open_keys_file(edit=not no_edit)
+    console.print(str(path), soft_wrap=True, highlight=False)
 
 
 @app.command("env-example")

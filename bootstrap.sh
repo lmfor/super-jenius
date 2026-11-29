@@ -56,6 +56,12 @@ else
   uv tool install --force "git+https://github.com/lmfor/super-jenius.git"
 fi
 
+# One visible keys file. Never overwrite it: a re-run must keep keys already typed.
+if ! sleuth keys --no-edit; then
+  echo "Could not create $HOME/super-jenius-keys.env. Run: sleuth keys" >&2
+  exit 1
+fi
+
 PATH_LINE='export PATH="$HOME/.local/bin:$PATH"'
 rc_file=""
 case "${SHELL:-}" in
@@ -91,9 +97,10 @@ else
 fi
 echo "============================================================"
 echo
-echo "Then:"
-echo "  sleuth doctor"
+echo "Keys file (blank until you fill it in):"
+echo "  $HOME/super-jenius-keys.env"
+echo
+echo "Open a new terminal window, then:"
 echo "  sleuth demo"
-echo "  foreman doctor"
 echo "  foreman demo"
-echo "  sleuth enrich --demo-csv"
+echo "  sleuth keys"

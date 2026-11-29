@@ -8,6 +8,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+super-jenius-keys.env
 dist/
 build/
 *.egg-info/
