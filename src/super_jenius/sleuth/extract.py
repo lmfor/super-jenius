@@ -17,8 +17,17 @@ _PHONE = re.compile(
     r"(?:\+?1[\s.\-]?)?(?:\(?\d{3}\)?[\s.\-]?)\d{3}[\s.\-]?\d{4}"
 )
 _NPN = re.compile(r"\bNPN[:\s#]*(\d{6,10})\b", re.I)
-_TEAM = re.compile(
-    r"\b(?:team|staff|office) of\s+(\d{1,4})\b|\b(\d{1,4})\s+(?:employees|people on (?:the |our )?team|person team)\b",
+# The number in "W-2 employees" is the tax form, not a headcount. The lookbehind
+# keeps the hyphen (and a glued letter) from counting as a word boundary.
+_HEADCOUNT = re.compile(
+    r"\b(?:team|staff|office)\s+of\s+(?P<n1>\d{1,4})\b"
+    r"|(?<![\w-])(?P<n2>\d{1,4})\s+(?:employees|people on (?:the |our )?team|person team)\b",
+    re.I,
+)
+# Product copy talks about the reader's payroll ("your business has at least 10
+# employees", "how many W-2 workers"). That is not this agency's headcount.
+_NOT_OUR_HEADCOUNT = re.compile(
+    r"\b(?:your business|do you have|if you have|how many|at least|1099|workers do you|w-?\s*2)\b",
     re.I,
 )
 _SOLO = re.compile(
@@ -43,6 +52,12 @@ _PLACEHOLDER_LOCAL = {
     "jane",
     "doe",
 }
+# Template licensing pages ("123 Insurance Ave, Dallas, TX", a 555 number) are
+# not the agency's city. Using them as a location hint attaches the wrong license.
+_PLACEHOLDER_NEAR = re.compile(
+    r"\b123\s+insurance\b|\b555[\s.\-]*01|\b12345678\b",
+    re.I,
+)
 _PLACEHOLDER_DOMAIN = {
     "example.com",
     "email.com",
@@ -316,17 +331,22 @@ def parse_jsonld(html: str) -> list:
 
 
 def employee_estimate(text: str) -> FieldValue | None:
-    match = _TEAM.search(text)
-    if match:
-        number = int(match.group(1) or match.group(2))
-        if 1 <= number <= 5000:
-            return FieldValue(
-                value=str(number),
-                status=FieldStatus.FOUND,
-                confidence=0.7,
-                source="website",
-                note=f"The page says a team or staff of {number}.",
-            )
+    for match in _HEADCOUNT.finditer(text):
+        raw = match.group("n1") or match.group("n2")
+        number = int(raw)
+        if not 1 <= number <= 5000 or number in {1099, 401}:
+            continue
+        window = text[max(0, match.start() - 90) : match.start()]
+        if _NOT_OUR_HEADCOUNT.search(window):
+            continue
+        phrase = " ".join(match.group(0).split())
+        return FieldValue(
+            value=str(number),
+            status=FieldStatus.FOUND,
+            confidence=0.7,
+            source="website",
+            note=f"The page says {phrase}.",
+        )
     if _SOLO.search(text):
         return FieldValue(
             value="1",
@@ -400,11 +420,14 @@ def state_city_hints(text: str) -> tuple[str | None, str | None]:
     The city-and-abbreviation pair is the location. A bare state name is used
     only when the page names exactly one.
     """
-    pairs = [
-        (match.group(1), match.group(2))
-        for match in re.finditer(r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?),\s*([A-Z]{2})\b", text)
-        if match.group(2) in _STATE_CODES
-    ]
+    pairs = []
+    for match in re.finditer(r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?),\s*([A-Z]{2})\b", text):
+        if match.group(2) not in _STATE_CODES:
+            continue
+        window = text[max(0, match.start() - 120) : match.end() + 80]
+        if _PLACEHOLDER_NEAR.search(window):
+            continue
+        pairs.append((match.group(1), match.group(2)))
     if pairs:
         return pairs[0][1], pairs[0][0]
     found: list[str] = []
@@ -418,6 +441,11 @@ def state_city_hints(text: str) -> tuple[str | None, str | None]:
 
 
 def email_matches_name(email: str, name: str) -> bool:
+    """True when the local part is this person, whatever domain it is on.
+
+    anthony@tenpointfg.com is Anthony Buck's address even though the site is
+    tenpointfinancialgroup.com. The domain is not required to match the website.
+    """
     local = email.split("@", 1)[0].lower()
     tokens = [token.lower() for token in re.findall(r"[A-Za-z]+", name) if len(token) > 1]
     if not tokens:
@@ -425,8 +453,40 @@ def email_matches_name(email: str, name: str) -> bool:
     last = tokens[-1]
     first = tokens[0]
     compact = re.sub(r"[^a-z]", "", local)
+    if not compact:
+        return False
+    # First name alone, published next to the owner: anthony@...
+    # A single initial (a@) is not enough, and "ann" does not match "Anthony".
+    if compact == first:
+        return True
     if last in compact and (first in compact or compact.startswith(first[0])):
         return True
     if last in compact and len(tokens) == 2:
         return True
     return False
+
+
+def emails_from_jsonld(payload) -> list[str]:
+    """Every email field in a JSON-LD blob, including the organization address."""
+    found: list[str] = []
+
+    def walk(node, depth: int = 0) -> None:
+        if depth > 8:
+            return
+        if isinstance(node, list):
+            for item in node:
+                walk(item, depth + 1)
+            return
+        if not isinstance(node, dict):
+            return
+        email = node.get("email")
+        values = email if isinstance(email, list) else [email]
+        for value in values:
+            if isinstance(value, str) and value.strip():
+                found.append(value.strip().removeprefix("mailto:"))
+        for value in node.values():
+            if isinstance(value, (dict, list)):
+                walk(value, depth + 1)
+
+    walk(payload)
+    return found

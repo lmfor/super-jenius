@@ -4,8 +4,10 @@ NAIC's State Based Systems terms forbid automating their download, so this
 does not call sbs.naic.org. NIPR's producer database has no public API.
 Texas publishes the licensee file for this exact use, with no key.
 
-A hit has to earn it: same NPN, or the same city, or the site says Texas.
-A Texan who shares a name with a Californian is not a match.
+A hit has to earn it. Same NPN, the same city, or the agency name. A shared
+name is not enough, and "the site mentions Texas" is not enough when more
+than one licensee has that name. A city on the site that is a different city
+from the license row is a conflict, not a match. Ambiguous rows are not bound.
 """
 
 from __future__ import annotations
@@ -122,10 +124,11 @@ async def lookup_texas(
         if where is None:
             event.error = "Owner name had characters the license query will not send."
             return result
+        # A common name fills a short page. Ask for enough rows to see the collision.
         rows, error, source_url = await _soda(
             http,
             AGENTS,
-            {"$where": where, "$limit": "15"},
+            {"$where": where, "$limit": "50"},
         )
     elif company:
         where = _where_name("org_name", company)
@@ -135,22 +138,30 @@ async def lookup_texas(
         event.error = error
         return result
 
-    matched = []
-    for row in rows:
-        record_name = str(row.get("name") or row.get("org_name") or "")
-        if owner_name and not token_match(record_name, owner_name):
-            continue
-        if npn and str(row.get("npn")) != str(int(npn)):
-            continue
-        if not _acceptable(row, npn=npn, state_hint=state_hint, city_hint=city_hint, page_text=page_text):
-            continue
-        matched.append(row)
+    matched, why = select_license_rows(
+        rows,
+        owner_name=owner_name,
+        company=company,
+        npn=npn,
+        state_hint=state_hint,
+        city_hint=city_hint,
+        page_text=page_text,
+        truncated=len(rows) >= 50 and not npn,
+    )
     if not matched:
         event.calls = 1
-        result["note"] = (
-            "No Texas license row matched this agency tightly enough to trust. "
-            f"Manual lookup: {NAIC_LOOKUP}"
-        )
+        if why == "ambiguous":
+            result["note"] = (
+                "Texas open data has more than one licensee with this name, and nothing "
+                "on the site (NPN, city, or agency) picks one of them. Age stays unknown. "
+                f"Manual lookup: {NAIC_LOOKUP}"
+            )
+        else:
+            result["note"] = (
+                "No Texas license row matched this agency tightly enough to trust. "
+                "A shared name, or a different city, is not a match. "
+                f"Manual lookup: {NAIC_LOOKUP}"
+            )
         return result
 
     life = [row for row in matched if _lifeish(row)] or matched
@@ -193,19 +204,151 @@ async def lookup_texas(
     return result
 
 
-def _acceptable(row: dict, *, npn: str | None, state_hint: str | None, city_hint: str | None, page_text: str) -> bool:
-    if npn and str(row.get("npn")) == str(int(npn)):
-        return True
-    city = str(row.get("city") or "").strip()
-    state = str(row.get("state") or "").strip().upper()
-    text = page_text.lower()
-    if city_hint and city and city_hint.lower() == city.lower():
-        return True
-    if state_hint == "TX" and state == "TX":
-        return True
-    if city and len(city) >= 4 and city.lower() in text:
-        return True
-    return False
+_AGENCY_SKIP = {
+    "the",
+    "and",
+    "insurance",
+    "agency",
+    "group",
+    "financial",
+    "services",
+    "llc",
+    "inc",
+    "company",
+    "mortgage",
+    "protection",
+    "life",
+}
+
+
+def _npn_key(row: dict) -> str:
+    return str(row.get("npn") or "")
+
+
+def _row_city(row: dict) -> str:
+    return str(row.get("city") or "").strip()
+
+
+def _row_state(row: dict) -> str:
+    return str(row.get("state") or "").strip().upper()
+
+
+def _agency_corroborates(row: dict, company: str) -> bool:
+    """The license row names this agency. The person's own name does not count."""
+    blob = " ".join(str(row.get(key) or "") for key in ("org_name", "agency_name", "company")).lower()
+    if not blob.strip() or not company:
+        return False
+    tokens = [
+        token
+        for token in re.findall(r"[a-z0-9]+", company.lower())
+        if len(token) > 3 and token not in _AGENCY_SKIP
+    ]
+    return any(token in blob for token in tokens)
+
+
+def _signal(
+    row: dict,
+    *,
+    npn: str | None,
+    state_hint: str | None,
+    city_hint: str | None,
+    page_text: str,
+    company: str,
+) -> str:
+    """How this row is tied to the site. 'conflict' and 'none' are not bindings."""
+    if npn and _npn_key(row) == str(int(npn)):
+        return "npn"
+    city = _row_city(row)
+    state = _row_state(row)
+    if city_hint and city:
+        if city_hint.lower() == city.lower():
+            return "city"
+        # Dallas on the page and Horseshoe Bay on the license are different people.
+        return "conflict"
+    if _agency_corroborates(row, company):
+        return "agency"
+    if city and len(city) >= 4 and re.search(rf"\b{re.escape(city)}\b", page_text, re.I):
+        return "city"
+    if state_hint and state == state_hint:
+        return "state"
+    return "none"
+
+
+def select_license_rows(
+    rows: list[dict],
+    *,
+    owner_name: str | None,
+    company: str = "",
+    npn: str | None,
+    state_hint: str | None,
+    city_hint: str | None,
+    page_text: str,
+    truncated: bool = False,
+) -> tuple[list[dict], str]:
+    """Rows for one corroborated person, plus why. Empty when nobody should be bound.
+
+    NPN, city, or agency can bind one person. The state alone can bind only when
+    exactly one licensee in that state has the name, and the result page was not
+    cut off. Several corroborated people is ambiguous: bind none.
+    """
+    if npn and not re.fullmatch(r"\d{5,12}", npn):
+        npn = None
+    considered: list[dict] = []
+    for row in rows:
+        record_name = str(row.get("name") or row.get("org_name") or "")
+        same_npn = bool(npn and _npn_key(row) == str(int(npn)))
+        if owner_name and not same_npn and not token_match(record_name, owner_name):
+            continue
+        if npn and not same_npn:
+            continue
+        considered.append(row)
+    if not considered:
+        return [], "none"
+
+    ranked: list[tuple[str, dict]] = []
+    for row in considered:
+        kind = _signal(
+            row,
+            npn=npn,
+            state_hint=state_hint,
+            city_hint=city_hint,
+            page_text=page_text,
+            company=company,
+        )
+        if kind in {"npn", "city", "agency", "state"}:
+            ranked.append((kind, row))
+    if not ranked:
+        return [], "none"
+
+    def people(kinds: set[str]) -> dict[str, list[dict]]:
+        grouped: dict[str, list[dict]] = {}
+        for kind, row in ranked:
+            if kind not in kinds:
+                continue
+            grouped.setdefault(_npn_key(row), []).append(row)
+        return grouped
+
+    # A printed NPN wins, even when the license city is not the site's city.
+    if npn:
+        chosen = people({"npn"})
+        if len(chosen) == 1:
+            return next(iter(chosen.values())), "npn"
+        if len(chosen) > 1:
+            return [], "ambiguous"
+
+    for kinds, label in (({"city", "agency"}, "city"), ({"state"}, "state")):
+        chosen = people(kinds)
+        if not chosen:
+            continue
+        if len(chosen) > 1:
+            return [], "ambiguous"
+        if label == "state" and (truncated or len(chosen) != 1):
+            return [], "ambiguous"
+        # State-only is the weakest signal. Use it only for a single person.
+        if label == "state" and len({_npn_key(row) for row in considered if _row_state(row) == (state_hint or "")}) != 1:
+            return [], "ambiguous"
+        return next(iter(chosen.values())), label
+    return [], "none"
 
 
 def age_from_issue(issued: date, url: str) -> AgeEstimate:

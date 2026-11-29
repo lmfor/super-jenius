@@ -464,7 +464,10 @@ async def _llm_overlay(lead: Lead, settings: Settings, texts: list[PageText], ag
             event.hits = 1
             event.fields += 1
     employees = data.get("employees")
-    if isinstance(employees, int) and str(employees) in combined and lead.employees.blank():
+    # The same headcount rules as the page reader. "W-2 employees" is not 2 people,
+    # and a number the heuristic rejected is not accepted from the model either.
+    estimate = employee_estimate(combined) if isinstance(employees, int) else None
+    if estimate and estimate.value == str(employees) and lead.employees.blank():
         if apply_field(
             lead,
             "employees",

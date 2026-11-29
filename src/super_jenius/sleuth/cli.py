@@ -9,7 +9,6 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
-from rich.table import Table
 
 from super_jenius import __version__
 from super_jenius.cache import DiskCache, default_cache_path
@@ -21,7 +20,7 @@ from super_jenius.sleuth.criteria import load_criteria
 from super_jenius.sleuth.export import load_input_csv, summarize, write_csv, write_xlsx
 from super_jenius.sleuth.models import Lead
 from super_jenius.sleuth.pipeline import discover_leads, research_many, skipped_sources
-from super_jenius.sleuth.scoreboard import format_scoreboard, tally
+from super_jenius.sleuth.scoreboard import format_scoreboard, render_terminal_scoreboard, tally
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Find the contact your cascade missed, and keep the unknowns.")
 console = Console()
@@ -124,15 +123,17 @@ def enrich(
     """Fill only the missing fields in a CSV you already have."""
     if demo_csv:
         source = package_data("partial-leads.csv")
+        source_label = "the built-in sample CSV"
     elif csv_path is None:
         console.print("Pass a CSV path, or run [bold]sleuth enrich --demo-csv[/bold].")
         raise typer.Exit(code=2)
     else:
         source = csv_path
+        source_label = source.name
     leads = load_input_csv(source)
     path = criteria_path or default_criteria_path()
     criteria = load_criteria(path)
-    console.print(f"[bold]sleuth enrich[/bold]  {len(leads)} rows from {source}. Filled cells stay filled.")
+    console.print(f"[bold]sleuth enrich[/bold]  {len(leads)} rows from {source_label}. Filled cells stay filled.")
     _run(leads, criteria, out, max_pages=max_pages, concurrency=concurrency, delay=delay, fresh=fresh, search_gaps=True, discover=False)
 
 
@@ -208,18 +209,8 @@ def _run_with(http, leads, criteria, out: Path, *, max_pages, concurrency, fresh
     console.print()
     console.print(summary)
     console.print()
-    table = Table(title="Source scoreboard")
-    for column in ("source", "calls", "hits", "hit rate", "fields", "partials", "errors", "cost/found", "note"):
-        table.add_column(column)
-    for row in board:
-        rate = "—" if row.hit_rate is None else f"{row.hit_rate:.0%}"
-        if row.cost_per_found_contact is None:
-            cost = "—"
-        else:
-            cost = f"${row.cost_per_found_contact:.3f}"
-        note = row.display_note()
-        table.add_row(row.source, str(row.calls), str(row.hits), rate, str(row.fields), str(row.partials), str(row.errors), cost, note[:80])
-    console.print(table)
+    width = console.width or 100
+    console.print(render_terminal_scoreboard(board, width=width), highlight=False, soft_wrap=True)
     console.print(f"\nWrote {csv_path}")
     console.print(f"Wrote {xlsx_path}")
 

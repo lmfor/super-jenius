@@ -41,6 +41,7 @@ Then, in the same terminal if `sleuth` is not found yet:
 export PATH="$HOME/.local/bin:$PATH"
 sleuth doctor
 sleuth demo
+foreman doctor
 foreman demo
 sleuth enrich --demo-csv
 ```
@@ -111,20 +112,20 @@ It runs several agencies at once, waits between requests to the same host, cache
 | --- | --- |
 | Leads | 12 |
 | Qualified | 0 |
-| Disqualified | 2 |
-| Needs review (kept) | 10 |
+| Disqualified | 0 |
+| Needs review (kept) | 12 |
 | Owner name | 10/12 |
-| Owner email | 4/12 |
+| Owner email | 5/12 |
 | Phone | 8/12 |
 | Age estimate | 4/12 (floors, not birthdays) |
-| Employees | 1/12 |
+| Employees | 0/12 |
 
-What came off the sites, with no key: Alek Mires `amires@miresagency.com` (806) 484-0349, and a Texas license issued 2017 so the age floor is 27+. Roy Bryant `r.bryant@bigtimeins.com` (559) 571-2525. Gabriel Mohr, phone on the site, email only the generic inbox so his address stays blank and the patterns are listed, not mailed. Chelsea Ruiz's gmail and Chandler Rust's gmail, both printed on their sites. Trisha Benish. Calvin Barash, from an NPN on the Keeper site matched to the Texas file (license issued 2025, floor 19+).
+What came off the sites, with no key: Alek Mires `amires@miresagency.com` (806) 484-0349, and a Texas license issued 2017 so the age floor is 27+. Roy Bryant `r.bryant@bigtimeins.com` (559) 571-2525. Anthony Buck `anthony@tenpointfg.com` (586) 899-1003. That address is printed next to his name, on tenpointfg.com, which is not the site's domain. Gabriel Mohr, phone on the site, email only the generic inbox so his address stays blank and the patterns are listed, not mailed. Chelsea Ruiz's gmail and Chandler Rust's gmail, both printed on their sites. Chelsea's NPN is on the site; the Texas file lists Chelsea Ruiz-Ibarra, license issued 2026, floor 18+. Trisha Benish. Calvin Barash, from an NPN on the Keeper site matched to the Texas file (license issued 2025, floor 19+).
 
 What stayed unknown, and why:
 
-- Headcount. Eleven of twelve sites never say how many people work there. That is `UNKNOWN`, not a fail. Ten Point says a team of 2, which is outside 5–100, so that one row is a real fail.
-- Age. A license issue date is a floor. Alek's 2017 license does not tell you he is under 50. Michael Roberts at Shield Your Mortgage has a Texas license issued in 1984, so he is about 60 or older. That row fails "under 50." The other nine don't have a range that clears the bar, so they stay for you to look at.
+- Headcount. None of the twelve sites say how many people work there. That is `UNKNOWN`, not a fail. Ten Point lists two co-owners and sells a benefit for "W-2 employees." The "2" is the tax form. "Your business has at least 10 employees" is about the reader's payroll, not Ten Point's staff. Neither one is a headcount.
+- Age. A license issue date is a floor. Alek's 2017 license does not tell you he is under 50. Chelsea's 2026 license, Calvin's 2025 license, and Trisha's 2024 license are floors too (18+, 19+, 20+). None of them clears "under 50." Michael Roberts at Shield Your Mortgage was not given an age. The Texas file has many people with that name, the phone on the site is a California number, and the only Dallas address on the page is a template ("123 Insurance Ave"). A shared name is not a match, so the row stays for you to look at.
 - Wilkins Oakmont and Protect Your Goose. The pages we could read didn't name an owner, an email, or a phone.
 - DuckDuckGo. All 12 gap searches came back as a captcha ("bots use DuckDuckGo too"). Discovery and "google the missing fact" need a search key from this kind of network. The site crawl did not.
 - Employee count and a confirmed age are what a key is for. PDL is the one that actually has a birth year. Nobody should pretend a license date is one.
@@ -135,7 +136,7 @@ Scoreboard from that run:
 | --- | --- | --- | --- | --- | --- |
 | website | 12 | 10 | 83% | 22 | the page itself |
 | texas license open data | 10 | 4 | 40% | 5 | 2 skipped, wrong state |
-| email patterns | 8 | 0 | 0% | 0 | 6 domains had MX and a candidate list. Not confirmed, so not "found" |
+| email patterns | 7 | 0 | 0% | 0 | 5 domains had MX and a candidate list. Not confirmed, so not "found" |
 | duckduckgo | 12 | 0 | 0% | 0 | captcha. Add `SERPER_API_KEY` or `BRAVE_API_KEY` |
 | every paid vendor | 0 |  |  |  | no key, not called |
 

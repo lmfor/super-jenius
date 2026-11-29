@@ -12,6 +12,7 @@ from super_jenius.sleuth.extract import (
     _EMAIL,
     _PHONE,
     classify_email,
+    emails_from_jsonld,
     names_from_jsonld,
     names_from_text,
     normalize_phone,
@@ -90,6 +91,7 @@ def parse_page(url: str, status: int, html: str) -> ParsedPage:
     for name, _confidence, note in names_from_text(f"{title}\n{headings}\n{text}"):
         people.append((name, note))
     for blob in parse_jsonld(html):
+        emails.extend(emails_from_jsonld(blob))
         for name, _confidence, note, email, phone in names_from_jsonld(blob):
             people.append((name, note))
             if email:

@@ -56,10 +56,40 @@ else
   uv tool install --force "git+https://github.com/lmfor/super-jenius.git"
 fi
 
+PATH_LINE='export PATH="$HOME/.local/bin:$PATH"'
+rc_file=""
+case "${SHELL:-}" in
+  */zsh) rc_file="$HOME/.zshrc" ;;
+  */bash) rc_file="$HOME/.bashrc" ;;
+esac
+
+rc_status="unknown"
+if [ -n "$rc_file" ]; then
+  if [ -f "$rc_file" ] && grep -q '\.local/bin' "$rc_file"; then
+    rc_status="already"
+  else
+    touch "$rc_file"
+    printf '\n# super-jenius: uv installs sleuth and foreman here\n%s\n' "$PATH_LINE" >> "$rc_file"
+    rc_status="added"
+  fi
+fi
+
 echo
-echo "Installed."
-echo "If 'sleuth' is not found, run this in the same terminal:"
-echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
+echo "============================================================"
+echo "Installed. sleuth and foreman are in ~/.local/bin."
+echo
+echo "Paste this once in THIS terminal if the commands are not found:"
+echo
+echo "    export PATH=\"\$HOME/.local/bin:\$PATH\""
+echo
+if [ "$rc_status" = "added" ]; then
+  echo "That line was also added to $rc_file, so a new terminal can find them."
+elif [ "$rc_status" = "already" ]; then
+  echo "$rc_file already puts ~/.local/bin on PATH."
+else
+  echo "Add that line to your shell startup file (~/.zshrc on a Mac) so a new terminal can find them."
+fi
+echo "============================================================"
 echo
 echo "Then:"
 echo "  sleuth doctor"

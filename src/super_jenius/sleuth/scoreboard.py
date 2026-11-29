@@ -106,6 +106,43 @@ def tally(
     return sorted(board.values(), key=lambda row: (rank.get(row.source, 50), row.source))
 
 
+def _clip(text: str, width: int) -> str:
+    text = " ".join(text.split())
+    if len(text) <= width:
+        return text
+    if width <= 1:
+        return "…"
+    cut = text[: width - 1].rsplit(" ", 1)[0]
+    if not cut:
+        cut = text[: width - 1]
+    return cut + "…"
+
+
+def render_terminal_scoreboard(rows: list[SourceTally], *, width: int = 100) -> str:
+    """A scoreboard that fits a normal terminal.
+
+    Zero-call rows (locked vendors, manual-only sources) are left out. The
+    full table, notes included, is written to SUMMARY.md.
+    """
+    width = max(72, min(width, 100))
+    shown = [row for row in rows if row.calls or row.hits or row.errors]
+    source_w = 16
+    prefix = f"{'source':<{source_w}}  {'calls':>5}  {'hits':>4}  {'rate':>5}  {'fields':>6}  "
+    note_w = max(12, width - len(prefix))
+    lines = [prefix + "note"]
+    for row in shown:
+        rate = "—" if row.hit_rate is None else f"{row.hit_rate:.0%}"
+        note = _clip(row.display_note(), note_w)
+        source = row.source if len(row.source) <= source_w else row.source[: source_w - 1] + "…"
+        lines.append(f"{source:<{source_w}}  {row.calls:>5}  {row.hits:>4}  {rate:>5}  {row.fields:>6}  {note}")
+    hidden = len(rows) - len(shown)
+    lines.append("")
+    if hidden:
+        lines.append(f"{hidden} sources with no calls are hidden (no key, or manual-only).")
+    lines.append("Full scoreboard, including those sources, is in SUMMARY.md.")
+    return "\n".join(lines)
+
+
 def format_scoreboard(rows: list[SourceTally]) -> str:
     headers = (
         "source",
